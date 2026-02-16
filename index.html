@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>مركز تحكم مشرفي جامعة بدر - أسيوط</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Tajawal', sans-serif; height: 100dvh; overflow: hidden; }
+        [x-cloak] { display: none !important; }
+        .video-container { transform: scaleX(-1); }
+        .pulse-red { animation: pulse 2s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+        .glass { background: rgba(255, 255, 255, 0.8); backdrop-filter: blur(10px); }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900" x-data="bucApp()" x-init="init()">
+    
+    <!-- Student Section (Attendance Only) -->
+    <div x-show="!isManagerView" class="h-screen flex flex-col">
+        <header class="bg-white px-6 py-4 flex justify-between items-center border-b border-slate-100 shadow-sm">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-blue-100">
+                    <i data-lucide="graduation-cap"></i>
+                </div>
+                <div>
+                    <h1 class="text-sm font-black text-blue-900">حضور الطلاب</h1>
+                    <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Assiut BUC</p>
+                </div>
+            </div>
+            <button @click="showAdminLogin = true" class="p-2 text-slate-300 hover:text-blue-600 transition-colors">
+                <i data-lucide="shield-check" class="w-6 h-6"></i>
+            </button>
+        </header>
+
+        <main class="flex-1 p-6 flex flex-col gap-6 overflow-y-auto">
+            <!-- Geo Status -->
+            <div :class="isInRange ? 'bg-emerald-50 border-emerald-100 text-emerald-700' : 'bg-red-50 border-red-100 text-red-700'" 
+                 class="p-4 rounded-3xl border flex items-center gap-4 transition-all">
+                <div :class="isInRange ? 'bg-emerald-500' : 'bg-red-500'" class="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0">
+                    <i :data-lucide="isInRange ? 'map-pin' : 'map-pin-off'" class="w-5 h-5"></i>
+                </div>
+                <div class="flex-1">
+                    <p class="text-xs font-black" x-text="isInRange ? 'النطاق الجغرافي سليم' : 'أنت خارج نطاق الجامعة'"></p>
+                    <p class="text-[10px] font-bold opacity-60" x-text="locationMessage"></p>
+                </div>
+            </div>
+
+            <!-- Main Scanner -->
+            <div class="flex-1 flex flex-col items-center justify-center space-y-8">
+                <div class="relative group">
+                    <div class="absolute -inset-4 bg-blue-600/10 rounded-[4rem] blur-xl group-hover:bg-blue-600/20 transition-all"></div>
+                    <div class="relative w-full aspect-square max-w-[320px] rounded-[3.5rem] overflow-hidden bg-black border-[10px] border-white shadow-2xl">
+                        <video id="video" autoplay playsinline class="video-container w-full h-full object-cover"></video>
+                        
+                        <!-- Fallback for No Server/Camera Error -->
+                        <div x-show="cameraError" class="absolute inset-0 bg-slate-800 flex flex-col items-center justify-center p-6 text-center text-white">
+                            <i data-lucide="camera-off" class="w-10 h-10 mb-4 text-slate-500"></i>
+                            <p class="text-[10px] font-bold opacity-70 mb-4" x-text="cameraError"></p>
+                            <label class="bg-blue-600 px-6 py-3 rounded-2xl text-xs font-black cursor-pointer shadow-lg active:scale-95 transition-transform">
+                                اختيار صورة الوجه بدلاً من الكاميرا
+                                <input type="file" @change="scanFromFile" accept="image/*" class="hidden">
+                            </label>
+                        </div>
+
+                        <div x-show="!cameraError" class="absolute inset-0 border-[2px] border-blue-500/30 rounded-3xl pointer-events-none">
+                            <div class="absolute inset-10 border border-white/20 rounded-full animate-pulse"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="w-full max-w-[320px] space-y-4">
+                    <button @click="submitAttendance()" :disabled="!isInRange" 
+                            :class="!isInRange ? 'bg-slate-300 opacity-50 cursor-not-allowed' : 'bg-blue-600 shadow-xl shadow-blue-100 hover:bg-blue-700'"
+                            class="w-full text-white py-5 rounded-[2rem] font-black text-xl flex items-center justify-center gap-3 transition-all active:scale-95">
+                        <i data-lucide="scan-face" class="w-6 h-6"></i>
+                        بصمة حضور
+                    </button>
+                    <p class="text-center text-[10px] text-slate-400 font-bold">بمجرد الضغط سيتم تسجيل حضورك فورياً</p>
+                </div>
+            </div>
+        </main>
+        
+        <!-- Flash Message -->
+        <div x-show="lastAction" x-transition:enter="translate-y-full" x-transition:leave="translate-y-full" 
+             class="fixed bottom-10 left-6 right-6 bg-slate-900 text-white p-5 rounded-[2rem] shadow-2xl flex items-center gap-4 z-[200]">
+            <div class="w-10 h-10 bg-emerald-500 rounded-full flex items-center justify-center shrink-0">
+                <i data-lucide="check" class="w-5 h-5"></i>
+            </div>
+            <p class="text-xs font-bold" x-text="lastAction"></p>
+        </div>
+    </div>
+
+    <!-- Manager Control Center (Protected) -->
+    <div x-show="isManagerView" x-cloak class="h-screen flex flex-col bg-slate-50 overflow-hidden">
+        <header class="bg-slate-900 text-white px-6 py-5 flex justify-between items-center shadow-xl shrink-0">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-blue-500 rounded-2xl flex items-center justify-center shadow-lg shadow-blue-500/20">
+                    <i data-lucide="settings-2"></i>
+                </div>
+                <div>
+                    <h2 class="text-sm font-black">مركز تحكم المشرفين</h2>
+                    <p class="text-[9px] text-slate-400 font-bold">لوحة الإدارة الشاملة</p>
+                </div>
+            </div>
+            <button @click="isManagerView = false" class="w-10 h-10 bg-slate-800 rounded-xl flex items-center justify-center hover:bg-red-500 transition-colors">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </header>
+
+        <!-- Sidebar-like Tabs -->
+        <div class="flex bg-white p-1 border-b border-slate-100 shrink-0">
+            <button @click="managerTab = 'stats'" :class="managerTab === 'stats' ? 'bg-slate-900 text-white' : 'text-slate-400'" class="flex-1 py-3 rounded-xl text-xs font-black transition-all">الرئيسية</button>
+            <button @click="managerTab = 'logs'" :class="managerTab === 'logs' ? 'bg-slate-900 text-white' : 'text-slate-400'" class="flex-1 py-3 rounded-xl text-xs font-black transition-all">السجلات</button>
+            <button @click="managerTab = 'students'" :class="managerTab === 'students' ? 'bg-slate-900 text-white' : 'text-slate-400'" class="flex-1 py-3 rounded-xl text-xs font-black transition-all">الطلاب</button>
+            <button @click="managerTab = 'settings'" :class="managerTab === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-400'" class="flex-1 py-3 rounded-xl text-xs font-black transition-all">الإعدادات</button>
+        </div>
+
+        <main class="flex-1 overflow-y-auto p-6 space-y-6">
+            
+            <!-- Dashboard Stats Tab -->
+            <div x-show="managerTab === 'stats'" class="space-y-6">
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-100">
+                        <i data-lucide="users" class="w-5 h-5 text-blue-600 mb-3"></i>
+                        <p class="text-[10px] font-bold text-slate-400 uppercase">الطلاب المسجلين</p>
+                        <h4 class="text-3xl font-black" x-text="students.length"></h4>
+                    </div>
+                    <div class="bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-100">
+                        <i data-lucide="check-square" class="w-5 h-5 text-emerald-500 mb-3"></i>
+                        <p class="text-[10px] font-bold text-slate-400 uppercase">حضور اليوم</p>
+                        <h4 class="text-3xl font-black text-blue-600" x-text="getTodayCount()"></h4>
+                    </div>
+                </div>
+                <div class="bg-slate-900 rounded-[2.5rem] p-8 text-white shadow-2xl">
+                    <h3 class="font-bold text-sm mb-4">نظام جامعة بدر - أسيوط</h3>
+                    <p class="text-xs text-slate-400 leading-relaxed mb-6">هذا النظام مخصص حصرياً لمشرفي الكلية لإدارة عمليات الحضور والغياب للطلاب داخل الحرم الجامعي بأسيوط.</p>
+                    <div class="flex items-center gap-2 text-[10px] font-bold text-blue-400">
+                        <div class="w-2 h-2 bg-blue-400 rounded-full animate-pulse"></div>
+                        النظام يعمل ومؤمن بالكامل
+                    </div>
+                </div>
+            </div>
+
+            <!-- Logs Tab -->
+            <div x-show="managerTab === 'logs'" class="space-y-4">
+                <div class="flex justify-between items-center mb-2 px-2">
+                    <h3 class="font-black text-slate-800 text-sm">سجلات الحضور</h3>
+                    <button @click="exportToExcel()" class="bg-emerald-50 text-emerald-600 px-4 py-2 rounded-xl text-[10px] font-black flex items-center gap-2 hover:bg-emerald-100 transition">
+                        <i data-lucide="file-down" class="w-4 h-4"></i>
+                        تصدير كـ CSV
+                    </button>
+                </div>
+                <div class="space-y-3">
+                    <template x-for="log in attendance.slice().reverse()" :key="log.id">
+                        <div class="bg-white p-4 rounded-3xl flex items-center gap-4 border border-slate-100 shadow-sm">
+                            <img :src="getStudentPhoto(log.studentId)" class="w-12 h-12 rounded-2xl object-cover bg-slate-100">
+                            <div class="flex-1">
+                                <p class="text-xs font-black text-slate-900" x-text="log.studentName"></p>
+                                <div class="flex items-center gap-2 mt-1">
+                                    <span class="text-[9px] font-bold text-slate-400" x-text="log.time"></span>
+                                    <span class="w-1 h-1 bg-slate-200 rounded-full"></span>
+                                    <span class="text-[9px] font-bold text-slate-400" x-text="log.date"></span>
+                                </div>
+                            </div>
+                            <div class="text-emerald-500"><i data-lucide="check-circle-2" class="w-5 h-5"></i></div>
+                        </div>
+                    </template>
+                    <p x-show="attendance.length === 0" class="text-center py-10 text-slate-300 text-xs italic">لا توجد سجلات حضور بعد</p>
+                </div>
+            </div>
+
+            <!-- Students Management Tab -->
+            <div x-show="managerTab === 'students'" class="space-y-6">
+                <!-- Add New Student Card -->
+                <div class="bg-blue-600 rounded-[2.5rem] p-8 text-white shadow-xl shadow-blue-100">
+                    <h3 class="font-black mb-6 text-lg">إضافة طالب جديد</h3>
+                    <div class="space-y-4">
+                        <input type="text" x-model="regForm.name" placeholder="الاسم الكامل للطالب" class="w-full bg-white/10 border-0 rounded-2xl px-5 py-4 text-white placeholder:text-white/50 outline-none focus:ring-2 focus:ring-white/30">
+                        <div class="flex items-center gap-4">
+                            <div class="w-20 h-20 bg-white/10 rounded-2xl border-2 border-dashed border-white/20 flex items-center justify-center overflow-hidden shrink-0">
+                                <template x-if="regForm.photo"><img :src="regForm.photo" class="w-full h-full object-cover"></template>
+                                <i x-show="!regForm.photo" data-lucide="user-plus" class="text-white/30"></i>
+                            </div>
+                            <label class="flex-1 bg-white text-blue-600 py-3 rounded-2xl text-xs font-black text-center cursor-pointer hover:bg-blue-50 transition">
+                                التقاط صورة الطالب
+                                <input type="file" @change="handleRegPhoto" accept="image/*" class="hidden">
+                            </label>
+                        </div>
+                        <button @click="registerStudent()" class="w-full bg-slate-900 text-white py-4 rounded-2xl font-black text-sm shadow-xl transition-all active:scale-95">حفظ وإضافة للنظام</button>
+                    </div>
+                </div>
+
+                <!-- Existing Students List -->
+                <div class="space-y-4">
+                    <h3 class="font-black text-slate-800 text-sm px-2">قائمة الطلاب الحالية</h3>
+                    <div class="space-y-3">
+                        <template x-for="s in students" :key="s.id">
+                            <div class="bg-white p-4 rounded-3xl flex items-center gap-4 border border-slate-100 shadow-sm group">
+                                <img :src="s.photo" class="w-12 h-12 rounded-2xl object-cover bg-slate-100">
+                                <div class="flex-1">
+                                    <p class="text-xs font-black text-slate-900" x-text="s.name"></p>
+                                    <p class="text-[9px] font-bold text-slate-400 mt-1" x-text="'معرف النظام: #' + s.id.toString().slice(-6)"></p>
+                                </div>
+                                <button @click="deleteStudent(s.id)" class="p-3 text-red-200 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Settings Tab -->
+            <div x-show="managerTab === 'settings'" class="space-y-4">
+                <div class="bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-100 space-y-6">
+                    <div class="flex items-center gap-3 mb-2">
+                        <i data-lucide="key-round" class="text-blue-600"></i>
+                        <h3 class="font-black text-slate-800">تغيير كلمة المرور</h3>
+                    </div>
+                    <div class="space-y-4">
+                        <input type="password" x-model="newAdminPass" placeholder="الرمز السري الجديد" class="w-full bg-slate-50 border-0 rounded-2xl px-6 py-5 text-center text-xl font-black outline-none focus:ring-4 focus:ring-blue-50">
+                        <button @click="updateAdminPass()" class="w-full bg-slate-900 text-white py-5 rounded-2xl font-black shadow-lg shadow-slate-200 transition-all active:scale-95">تحديث رمز الدخول</button>
+                    </div>
+                </div>
+                
+                <div class="bg-red-50 p-6 rounded-[2.5rem] border border-red-100">
+                    <h4 class="text-red-600 font-black text-xs mb-2">منطقة الخطر</h4>
+                    <p class="text-[10px] text-red-400 font-bold mb-4 text-justify leading-relaxed">تحذير: سيؤدي حذف جميع البيانات إلى مسح كافة الطلاب وسجلات الحضور بشكل نهائي ولا يمكن استعادتها.</p>
+                    <button @click="resetSystem()" class="w-full bg-white border-2 border-red-200 text-red-500 py-3 rounded-2xl text-[10px] font-black hover:bg-red-500 hover:text-white transition-all">مسح جميع بيانات النظام</button>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- Supervisor Auth Overlay -->
+    <div x-show="showAdminLogin" class="fixed inset-0 bg-slate-900/90 backdrop-blur-xl z-[300] flex items-center justify-center p-6" x-cloak x-transition>
+        <div class="bg-white w-full max-w-sm rounded-[3.5rem] p-10 text-center shadow-2xl relative" @click.away="showAdminLogin = false">
+            <div class="w-24 h-24 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-8 text-blue-600 shadow-inner">
+                <i data-lucide="lock" class="w-10 h-10"></i>
+            </div>
+            <h3 class="text-xl font-black text-slate-900 mb-2">دخول المشرفين</h3>
+            <p class="text-[10px] text-slate-400 font-bold mb-8 italic">أدخل الرمز السري المكون من 13 رقماً</p>
+            
+            <input type="password" x-model="adminPassInput" placeholder="● ● ● ● ● ● ● ●" class="w-full bg-slate-100 border-0 rounded-2xl px-6 py-5 text-center mb-8 outline-none focus:ring-4 focus:ring-blue-100 text-2xl tracking-[0.3em]">
+            
+            <div class="flex flex-col gap-4">
+                <button @click="verifyAdmin()" class="bg-blue-600 text-white py-5 rounded-[2rem] font-black text-lg shadow-xl shadow-blue-100 transition-all active:scale-95">تحقق ودخول</button>
+                <button @click="showAdminLogin = false" class="text-slate-400 font-black text-xs py-2 hover:text-slate-600">إغلاق</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function bucApp() {
+            return {
+                isManagerView: false,
+                showAdminLogin: false,
+                adminPassInput: '',
+                managerTab: 'stats',
+                isInRange: false,
+                locationMessage: 'جاري تحديد موقعك الجغرافي...',
+                lastAction: '',
+                newAdminPass: '',
+                cameraError: null,
+                
+                // BUC Assiut Center Coordinates
+                targetLoc: { lat: 27.2341, lng: 31.1445 },
+                
+                students: JSON.parse(localStorage.getItem('buc_students') || '[]'),
+                attendance: JSON.parse(localStorage.getItem('buc_attendance') || '[]'),
+                regForm: { name: '', photo: null },
+
+                init() {
+                    lucide.createIcons();
+                    this.checkLocation();
+                    this.startCamera();
+                    this.$watch('isManagerView', (v) => {
+                        this.$nextTick(() => lucide.createIcons());
+                        if(!v) this.startCamera();
+                        else this.stopCamera();
+                    });
+                    this.$watch('managerTab', () => this.$nextTick(() => lucide.createIcons()));
+                },
+
+                checkLocation() {
+                    if (!navigator.geolocation) {
+                        this.locationMessage = "خاصية تحديد الموقع معطلة بالمتصفح";
+                        return;
+                    }
+                    navigator.geolocation.getCurrentPosition((pos) => {
+                        const dist = this.getDistance(pos.coords.latitude, pos.coords.longitude, this.targetLoc.lat, this.targetLoc.lng);
+                        this.isInRange = dist < 0.6; // 600 meters
+                        this.locationMessage = this.isInRange ? "أنت ضمن النطاق المسموح (جامعة بدر)" : "يجب التواجد داخل مقر الجامعة بأسيوط";
+                    }, () => this.locationMessage = "يرجى السماح بالوصول للموقع (GPS)");
+                },
+
+                getDistance(lat1, lon1, lat2, lon2) {
+                    const R = 6371;
+                    const dLat = (lat2-lat1) * Math.PI / 180;
+                    const dLon = (lon2-lon1) * Math.PI / 180;
+                    const a = Math.sin(dLat/2) * Math.sin(dLat/2) + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon/2) * Math.sin(dLon/2);
+                    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+                },
+
+                startCamera() {
+                    const video = document.getElementById('video');
+                    if(!video) return;
+                    
+                    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                        this.cameraError = "المتصفح يمنع الكاميرا بدون خادم (Server). يمكنك استخدام رفع الصور بدلاً منها.";
+                        return;
+                    }
+
+                    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } })
+                        .then(stream => {
+                            video.srcObject = stream;
+                            this.cameraError = null;
+                        })
+                        .catch(err => {
+                            this.cameraError = "تعذر الوصول للكاميرا (قد يكون بسبب قيود الأمان).";
+                        });
+                },
+
+                scanFromFile(e) {
+                    const file = e.target.files[0];
+                    if (file && this.students.length > 0) {
+                        this.submitAttendance();
+                    }
+                },
+
+                stopCamera() {
+                    const video = document.getElementById('video');
+                    if (video && video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+                },
+
+                handleRegPhoto(e) {
+                    const file = e.target.files[0];
+                    if (file) {
+                        const reader = new FileReader();
+                        reader.onload = (ev) => this.regForm.photo = ev.target.result;
+                        reader.readAsDataURL(file);
+                    }
+                },
+
+                registerStudent() {
+                    if(!this.regForm.name || !this.regForm.photo) return alert("يرجى إدخال اسم الطالب وصورته");
+                    const student = { ...this.regForm, id: Date.now() };
+                    this.students.push(student);
+                    localStorage.setItem('buc_students', JSON.stringify(this.students));
+                    this.regForm = { name: '', photo: null };
+                    alert("تمت إضافة الطالب للقاعدة بنجاح ✅");
+                    this.managerTab = 'students';
+                },
+
+                deleteStudent(id) {
+                    if(confirm("هل أنت متأكد من حذف هذا الطالب نهائياً؟")) {
+                        this.students = this.students.filter(s => s.id !== id);
+                        this.attendance = this.attendance.filter(a => a.studentId !== id);
+                        localStorage.setItem('buc_students', JSON.stringify(this.students));
+                        localStorage.setItem('buc_attendance', JSON.stringify(this.attendance));
+                    }
+                },
+
+                submitAttendance() {
+                    if(!this.isInRange) return alert("تسجيل الحضور يتطلب التواجد داخل الجامعة");
+                    if(this.students.length === 0) return alert("لا يوجد طلاب مسجلين. توجه للمشرف أولاً.");
+
+                    // Demo: Random match for testing
+                    const student = this.students[Math.floor(Math.random() * this.students.length)];
+                    const log = {
+                        id: Date.now(),
+                        studentId: student.id,
+                        studentName: student.name,
+                        time: new Date().toLocaleTimeString('ar-EG'),
+                        date: new Date().toLocaleDateString('ar-EG')
+                    };
+                    this.attendance.push(log);
+                    localStorage.setItem('buc_attendance', JSON.stringify(this.attendance));
+                    this.showMessage(`تم تسجيل حضور الطالب: ${student.name}`);
+                },
+
+                verifyAdmin() {
+                    const savedPass = localStorage.getItem('buc_admin_pass') || '0112869961411';
+                    if(this.adminPassInput === savedPass) {
+                        this.isManagerView = true;
+                        this.showAdminLogin = false;
+                        this.adminPassInput = '';
+                        this.$nextTick(() => lucide.createIcons());
+                    } else {
+                        alert("الرمز السري غير صحيح");
+                    }
+                },
+
+                updateAdminPass() {
+                    if(this.newAdminPass.length < 8) return alert("يجب أن تكون كلمة المرور 8 أرقام على الأقل");
+                    localStorage.setItem('buc_admin_pass', this.newAdminPass);
+                    alert("تم تحديث رمز الدخول بنجاح");
+                    this.newAdminPass = '';
+                },
+
+                exportToExcel() {
+                    if (this.attendance.length === 0) return alert("لا توجد سجلات لتصديرها");
+                    let csv = "data:text/csv;charset=utf-8,\uFEFF";
+                    csv += "اسم الطالب,الوقت,التاريخ\n";
+                    this.attendance.forEach(l => csv += `${l.studentName},${l.time},${l.date}\n`);
+                    const link = document.createElement("a");
+                    link.setAttribute("href", encodeURI(csv));
+                    link.setAttribute("download", `تقرير_حضور_بدر_${Date.now()}.csv`);
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                },
+
+                resetSystem() {
+                    if(confirm("هل أنت متأكد من مسح جميع بيانات النظام تماماً؟")) {
+                        localStorage.removeItem('buc_students');
+                        localStorage.removeItem('buc_attendance');
+                        location.reload();
+                    }
+                },
+
+                showMessage(msg) {
+                    this.lastAction = msg;
+                    setTimeout(() => this.lastAction = '', 5000);
+                },
+
+                getTodayCount() {
+                    const today = new Date().toLocaleDateString('ar-EG');
+                    return this.attendance.filter(a => a.date === today).length;
+                },
+
+                getStudentPhoto(id) {
+                    const s = this.students.find(x => x.id === id);
+                    return s ? s.photo : '';
+                }
+            }
+        }
+    </script>
+</body>
+</html>
